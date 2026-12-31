@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.WeightMode
 import com.eplico.openfit.core.WeightUnit
@@ -63,15 +64,15 @@ class BackupTest {
      */
     private suspend fun logSampleData() {
         val squat = source.exerciseId("Barbell Squat")
-        val belt = source.createExercise("Belt Squat", "Legs").getOrThrow()
+        val belt = source.createExercise("Belt Squat", "Legs", machine = true).getOrThrow()
         source.createCategory("Mobility").getOrThrow()
         val run = source.addExerciseToWorkout(day1, source.exerciseId("Running"))
         source.addSet(run, SetValues(0.0, WeightUnit.KG, durationSeconds = 1530, distance = 5.0, distanceUnit = DistanceUnit.MI))
         val e1 = source.addExerciseToWorkout(day1, squat)
-        source.addSet(e1, SetValues(100.0, WeightUnit.KG, 1.0, 5))
-        source.addSet(e1, SetValues(60.0, WeightUnit.KG, 2.0, 8))
+        source.addSet(e1, SetValues(100.0, WeightUnit.KG, 1.0, 5, type = SetType.FAILURE))
+        source.addSet(e1, SetValues(60.0, WeightUnit.KG, 2.0, 8, drop = true))
         val e2 = source.addExerciseToWorkout(day2, belt)
-        source.addSet(e2, SetValues(135.0, WeightUnit.LB, 1.0, 10))
+        source.addSet(e2, SetValues(135.0, WeightUnit.LB, 1.0, 10, type = SetType.WARMUP, machineWeight = 45.0))
         source.addExerciseToWorkout(day2, source.exerciseId("Leg Press"))
         val legs = source.createPreset("Legs")
         source.addExerciseToPreset(legs, squat)

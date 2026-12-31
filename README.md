@@ -15,6 +15,8 @@ A simple, offline workout log for Android, in the spirit of FitNotes and Verifit
   - **Blue**: not your heaviest, but the most reps you've done at that weight.
 
   Records compare the **calculated weight** in either unit, so 50 kg at a 2× ratio is the same as 100 kg at 1× (or 220.5 lb). Each set is judged against the sets before it, so a trophy stays where it was earned. Trophies show on the Workout screen, while logging, and in the exercise's history. Change their colours in Settings → Trophies. Only rep-based exercises earn them.
+- **Set types and drop sets.** Mark each set as *Warm-up*, *Standard*, *To failure* or *Cool-down*. Tap **Drop set** to log the next set as a drop set: it takes about 20% off the set before it (rounded to your weight step), and you can change the number before saving. Standard sets are numbered 1, 2, 3…; the others show **W** (warm-up), **D** (drop, indented under its set), **F** (to failure) or **C** (cool-down). Warm-ups and cool-downs don't earn trophies, and prefill copies your last working set rather than a warm-up or a drop.
+- **Machine + plates.** Turn this on for a plate-loaded machine (on the exercise's page; Leg Press and Hack Squat start with it on) to enter the machine's own weight and the plates separately. The set's weight is the two added up, and a drop set takes the weight off the plates.
 - **Weight and ratio.** Every set has a *weight* (the number on the stack or the bar) and a *ratio* (default `1`). Logged sets show the **calculated weight** = weight × ratio, which is handy for pulley machines (2:1), single-arm handles (0.5), and so on.
 - **kg or lb per set.** Pick kg or lb while logging a set. Switching only changes the label: the number you typed stays as it is (the same goes for m/km/mi distances). Each set is saved and shown in the unit it was logged in. If you don't pick one, a set starts in the unit of your last set of that exercise, or else the exercise's own setting, or else the default unit from Settings.
 - **Prefill from your last set.** When you open an exercise, the weight, unit, ratio and reps come from the last set you did of it, exactly as you logged it. The screen also shows which day those numbers came from.
@@ -41,9 +43,9 @@ The exported workbook has three sheets. The first row of each is a header:
 
 | Sheet | Columns |
 | --- | --- |
-| **Sets** (one row per set) | Date, Exercise, Category, Set, Weight, Unit, Ratio, Calculated Weight, Reps, Time, Distance, Distance Unit |
+| **Sets** (one row per set) | Date, Exercise, Category, Set, Weight, Unit, Ratio, Calculated Weight, Reps, Time, Distance, Distance Unit, Type, Drop, Machine Weight |
 | **Presets** (one row per exercise in a preset) | Preset, Order, Exercise, Category |
-| **Exercises** (the exercise library) | Exercise, Category, Measure, Weight |
+| **Exercises** (the exercise library) | Exercise, Category, Measure, Weight, Machine + Plates |
 | **Categories** (in display order) | Category |
 
 To import a sheet you made yourself, you only need a **Sets** sheet with *Date* (a real date cell, or text like `2026-09-30`), *Exercise*, and at least one of *Reps*, *Time* or *Distance*, in any order. Other columns are optional:
@@ -53,6 +55,8 @@ To import a sheet you made yourself, you only need a **Sets** sheet with *Date* 
 - *Time* accepts `25:30` or `1:02:03`; a plain number means minutes.
 - *Distance Unit* accepts `m`, `km` or `mi` and defaults to km.
 - *Calculated Weight* is ignored on import.
+- *Type* accepts `Warm-up`, `Standard`, `To failure` or `Cool-down` and defaults to Standard. *Drop* is `Yes` or empty.
+- *Machine Weight* is the machine's own part of *Weight* (which is the whole weight loaded); leave it empty for anything that isn't a machine + plates exercise.
 - A row with no weight, reps, time or distance adds the exercise to that day without logging a set.
 
 Without an **Exercises** sheet, an exercise's type is worked out from its sets (for example, time and distance but no reps means *Distance + Time*). Spreadsheets saved by OpenFit 0.1 import as they are.

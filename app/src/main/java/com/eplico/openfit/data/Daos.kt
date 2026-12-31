@@ -150,8 +150,8 @@ interface SetDao {
     suspend fun countFor(workoutExerciseId: Long): Int
 
     /**
-     * The most recent set of [exerciseId] logged on or before [onOrBefore]
-     * (later days first, then the last set within that day).
+     * The set of [exerciseId] to prefill from, logged on or before [onOrBefore]: the most recent
+     * working set (a standard set or one to failure, not a drop), or failing that the most recent set.
      */
     @Query(
         """
@@ -159,7 +159,7 @@ interface SetDao {
         JOIN workout_exercises we ON s.workoutExerciseId = we.id
         JOIN workouts w ON we.workoutId = w.id
         WHERE we.exerciseId = :exerciseId AND w.date <= :onOrBefore
-        ORDER BY w.date DESC, s.position DESC
+        ORDER BY (s.setType IN ('STANDARD', 'FAILURE') AND s.dropSet = 0) DESC, w.date DESC, s.position DESC
         LIMIT 1
         """,
     )
@@ -180,7 +180,7 @@ interface SetDao {
     @Query("SELECT unit, SUM(weight * ratio * reps) AS volume FROM sets WHERE weight > 0 AND reps > 0 GROUP BY unit")
     fun observeVolumeByUnit(): Flow<List<UnitVolume>>
 
-    /** Every set of the given rep-based exercises, oldest first, for working out trophies. */
+    /** Every standard and to-failure set (drops included) of the given rep-based exercises, oldest first, for trophies. */
     @Query(
         """
         SELECT s.id AS setId, we.exerciseId AS exerciseId, s.weight AS weight, s.unit AS unit, s.ratio AS ratio, s.reps AS reps
@@ -188,7 +188,7 @@ interface SetDao {
         JOIN workout_exercises we ON s.workoutExerciseId = we.id
         JOIN workouts w ON we.workoutId = w.id
         JOIN exercises e ON e.id = we.exerciseId
-        WHERE we.exerciseId IN (:exerciseIds) AND e.measure = 'REPS'
+        WHERE we.exerciseId IN (:exerciseIds) AND e.measure = 'REPS' AND s.setType IN ('STANDARD', 'FAILURE')
         ORDER BY we.exerciseId, w.date, we.position, s.position
         """,
     )

@@ -77,6 +77,10 @@ class AppSmokeTest {
         waitFor(hasText("$typed lb × 1 rep"))
         // The first set of an exercise is its heaviest yet.
         waitFor(hasContentDescription("Gold trophy", substring = true))
+        // One tap makes the next set a drop set of it.
+        compose.onNodeWithText("Drop set").performScrollTo().performClick()
+        compose.onNodeWithText("Save drop set").performScrollTo().performClick()
+        waitFor(hasContentDescription("Drop set"))
 
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor(hasText("Barbell Squat"))

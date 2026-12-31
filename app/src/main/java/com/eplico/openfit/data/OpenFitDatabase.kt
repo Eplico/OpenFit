@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Preset::class,
         PresetExercise::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -35,7 +35,7 @@ abstract class OpenFitDatabase : RoomDatabase() {
         fun build(context: Context): OpenFitDatabase =
             Room.databaseBuilder(context, OpenFitDatabase::class.java, NAME)
                 .addCallback(SeedCallback)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /** Same schema and starter exercises, kept in memory (for tests). */
@@ -51,7 +51,7 @@ private object SeedCallback : RoomDatabase.Callback() {
         super.onCreate(db)
         Seed.insertMissingCategories(db, DefaultExercises.categories)
         DefaultExercises.all.forEach { (category, exercises) ->
-            exercises.forEach { Seed.insertExerciseIfMissing(db, category, it) }
+            exercises.forEach { Seed.insertExerciseIfMissing(db, category, it, withMachineColumn = true) }
         }
     }
 }
@@ -117,6 +117,23 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/**
+ * Version 5 adds set types (warm-up, standard, to failure, cool-down), drop sets, and machine +
+ * plates exercises, whose sets record the machine's own weight. Existing sets become standard sets
+ * with no machine weight. The starter Leg Press and Hack Squat become machine + plates exercises.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `sets` ADD COLUMN `setType` TEXT NOT NULL DEFAULT 'STANDARD'")
+        db.execSQL("ALTER TABLE `sets` ADD COLUMN `dropSet` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `sets` ADD COLUMN `machineWeight` REAL NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `exercises` ADD COLUMN `machine` INTEGER NOT NULL DEFAULT 0")
+        DefaultExercises.machinesWithPlates.forEach { name ->
+            db.execSQL("UPDATE `exercises` SET `machine` = 1 WHERE `name` = ? COLLATE NOCASE", arrayOf<Any>(name))
+        }
+    }
+}
+
 /** Raw-SQL inserts shared by first-run seeding and migrations (Room DAOs aren't available there). */
 private object Seed {
     fun insertMissingCategories(db: SupportSQLiteDatabase, names: List<String>) {
@@ -139,11 +156,31 @@ private object Seed {
         return DefaultExercises.OTHER
     }
 
-    fun insertExerciseIfMissing(db: SupportSQLiteDatabase, category: String, exercise: DefaultExercise) {
-        db.execSQL(
-            "INSERT INTO `exercises` (`name`, `category`, `measure`, `weightMode`) " +
-                "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM `exercises` WHERE `name` = ? COLLATE NOCASE)",
-            arrayOf<Any>(exercise.name, category, exercise.measure.name, exercise.weightMode.name, exercise.name),
-        )
+    /**
+     * Adds [exercise] unless one with its name exists. Migrations to versions before 5 run on tables
+     * without the `machine` column, so only first-run seeding passes [withMachineColumn].
+     */
+    fun insertExerciseIfMissing(
+        db: SupportSQLiteDatabase,
+        category: String,
+        exercise: DefaultExercise,
+        withMachineColumn: Boolean = false,
+    ) {
+        if (withMachineColumn) {
+            db.execSQL(
+                "INSERT INTO `exercises` (`name`, `category`, `measure`, `weightMode`, `machine`) " +
+                    "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM `exercises` WHERE `name` = ? COLLATE NOCASE)",
+                arrayOf<Any>(
+                    exercise.name, category, exercise.measure.name, exercise.weightMode.name,
+                    if (exercise.machine) 1 else 0, exercise.name,
+                ),
+            )
+        } else {
+            db.execSQL(
+                "INSERT INTO `exercises` (`name`, `category`, `measure`, `weightMode`) " +
+                    "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM `exercises` WHERE `name` = ? COLLATE NOCASE)",
+                arrayOf<Any>(exercise.name, category, exercise.measure.name, exercise.weightMode.name, exercise.name),
+            )
+        }
     }
 }

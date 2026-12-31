@@ -2,6 +2,7 @@ package com.eplico.openfit.ui.common
 
 import com.eplico.openfit.core.Measure
 import com.eplico.openfit.core.SetFormat
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.WeightMode
 import com.eplico.openfit.core.WeightUnit
@@ -30,6 +31,12 @@ fun LocalDate.longLabel(): String = format(longDayFormat)
 
 /** "120 kg × 8 reps" (calculated weight, in the unit it was logged in), "5 km in 25:30", "1:30"… */
 fun Exercise.describe(set: SetValues): String = SetFormat.primary(set, measure)
+
+/** "Warm-up", "To failure", "Cool-down", "Drop set" or a mix; null for a plain standard set. */
+fun setTypeNote(set: SetValues): String? =
+    listOfNotNull(set.type.takeIf { it != SetType.STANDARD }?.label, "Drop set".takeIf { set.drop })
+        .joinToString(" · ")
+        .ifEmpty { null }
 
 /** The pace of a distance + time set, or null. */
 fun Exercise.detail(set: SetValues): String? = SetFormat.secondary(set)

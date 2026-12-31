@@ -45,7 +45,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -68,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.eplico.openfit.core.SetBadge
+import com.eplico.openfit.core.SetBadges
 import com.eplico.openfit.core.Trophy
 import com.eplico.openfit.data.PresetWithItems
 import com.eplico.openfit.data.WorkoutEntry
@@ -75,6 +76,8 @@ import com.eplico.openfit.data.orderedItems
 import com.eplico.openfit.data.values
 import com.eplico.openfit.ui.AppViewModels
 import com.eplico.openfit.ui.common.ConfirmDialog
+import com.eplico.openfit.ui.common.DropSetIndent
+import com.eplico.openfit.ui.common.SetBadgeLabel
 import com.eplico.openfit.ui.common.TextInputDialog
 import com.eplico.openfit.ui.common.TrophyBadge
 import com.eplico.openfit.ui.common.longLabel
@@ -430,9 +433,10 @@ private fun ExerciseCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                val badges = SetBadges.of(entry.sets.map { it.values })
                 entry.sets.forEachIndexed { index, set ->
                     SetSummaryRow(
-                        number = index + 1,
+                        badge = badges[index],
                         primary = entry.exercise.describe(set.values),
                         secondary = entry.exercise.detail(set.values),
                         trophy = trophies[set.id],
@@ -444,23 +448,12 @@ private fun ExerciseCard(
 }
 
 @Composable
-private fun SetSummaryRow(number: Int, primary: String, secondary: String?, trophy: Trophy?) {
+private fun SetSummaryRow(badge: SetBadge, primary: String, secondary: String?, trophy: Trophy?) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 2.dp, horizontal = 0.dp),
+        modifier = Modifier.padding(start = if (badge.isDrop) DropSetIndent else 0.dp, top = 2.dp, bottom = 2.dp),
     ) {
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.width(28.dp),
-        ) {
-            Text(
-                "$number",
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(vertical = 2.dp),
-            )
-        }
+        SetBadgeLabel(badge)
         Spacer(Modifier.width(12.dp))
         Text(primary, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
         TrophyBadge(trophy, Modifier.padding(start = 6.dp))

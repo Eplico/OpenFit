@@ -3,6 +3,7 @@ package com.eplico.openfit.data
 import androidx.room.TypeConverter
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.WeightMode
 import com.eplico.openfit.core.WeightUnit
 import java.time.LocalDate
@@ -31,6 +32,12 @@ class Converters {
 
     @TypeConverter
     fun nameToWeightMode(name: String): WeightMode = WeightMode.entries.firstOrNull { it.name == name } ?: WeightMode.DEFAULT
+
+    @TypeConverter
+    fun setTypeToName(type: SetType): String = type.name
+
+    @TypeConverter
+    fun nameToSetType(name: String): SetType = SetType.entries.firstOrNull { it.name == name } ?: SetType.STANDARD
 
     @TypeConverter
     fun distanceUnitToName(unit: DistanceUnit): String = unit.name

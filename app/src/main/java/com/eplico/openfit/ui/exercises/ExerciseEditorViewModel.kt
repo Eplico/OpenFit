@@ -50,6 +50,8 @@ class ExerciseEditorViewModel(
         private set
     var weightMode by mutableStateOf(WeightMode.DEFAULT)
         private set
+    var machine by mutableStateOf(false)
+        private set
     var addToTarget by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
@@ -75,6 +77,7 @@ class ExerciseEditorViewModel(
                     category = exercise.category
                     measure = exercise.measure
                     weightMode = exercise.weightMode
+                    machine = exercise.machine
                     weightTouched = true
                 }
                 ready = true
@@ -102,6 +105,10 @@ class ExerciseEditorViewModel(
         weightTouched = true
     }
 
+    fun onMachineChange(value: Boolean) {
+        machine = value
+    }
+
     fun onAddToTargetChange(value: Boolean) {
         addToTarget = value
     }
@@ -124,7 +131,14 @@ class ExerciseEditorViewModel(
         viewModelScope.launch {
             val existing = original
             if (existing != null) {
-                repository.updateExercise(existing.copy(name = name, category = category, measure = measure, weightMode = weightMode))
+                val updated = existing.copy(
+                    name = name,
+                    category = category,
+                    measure = measure,
+                    weightMode = weightMode,
+                    machine = machine && weightMode.tracksWeight,
+                )
+                repository.updateExercise(updated)
                     .onSuccess { onDone(EditorResult.Saved) }
                     .onFailure {
                         error = it.message
@@ -132,7 +146,7 @@ class ExerciseEditorViewModel(
                     }
                 return@launch
             }
-            repository.createExercise(name, category, measure, weightMode)
+            repository.createExercise(name, category, measure, weightMode, machine = machine && weightMode.tracksWeight)
                 .onSuccess { id ->
                     when {
                         addToTarget && date != null -> onDone(EditorResult.AddedToWorkout(repository.addExerciseToWorkout(date, id)))

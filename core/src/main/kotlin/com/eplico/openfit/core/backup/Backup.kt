@@ -23,6 +23,8 @@ data class BackupExercise(
     val category: String,
     val measure: Measure = Measure.REPS,
     val weightMode: WeightMode = WeightMode.DEFAULT,
+    /** Machine + plates: the machine's own weight and the plates are entered separately. */
+    val machine: Boolean = false,
 )
 
 data class BackupWorkout(

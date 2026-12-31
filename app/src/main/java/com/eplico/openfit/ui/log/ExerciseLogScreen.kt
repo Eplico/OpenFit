@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.eplico.openfit.ui.log
 
@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +58,9 @@ import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Durations
 import com.eplico.openfit.core.Measure
 import com.eplico.openfit.core.SetFormat
+import com.eplico.openfit.core.SetBadge
+import com.eplico.openfit.core.SetBadges
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.Trophy
 import com.eplico.openfit.core.WeightMath
@@ -64,11 +71,15 @@ import com.eplico.openfit.data.SetEntry
 import com.eplico.openfit.data.values
 import com.eplico.openfit.ui.AppViewModels
 import com.eplico.openfit.ui.common.ChoiceToggle
+import com.eplico.openfit.ui.common.DropSetIndent
+import com.eplico.openfit.ui.common.SetBadgeLabel
 import com.eplico.openfit.ui.common.StepperField
 import com.eplico.openfit.ui.common.TimeStepperField
 import com.eplico.openfit.ui.common.TrophyBadge
 import com.eplico.openfit.ui.common.UnitToggle
 import com.eplico.openfit.ui.common.describe
+import com.eplico.openfit.ui.common.machineBreakdown
+import com.eplico.openfit.ui.common.setTypeNote
 import com.eplico.openfit.ui.common.detail
 import com.eplico.openfit.ui.common.relativeLabel
 import com.eplico.openfit.ui.common.shortLabel
@@ -153,9 +164,10 @@ private fun TrackTab(
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
             )
         }
+        val badges = SetBadges.of(sets.map { it.values })
         itemsIndexed(sets, key = { _, set -> set.id }) { index, set ->
             LoggedSetRow(
-                number = index + 1,
+                badge = badges[index],
                 exercise = exercise,
                 set = set,
                 trophy = trophies[set.id],
@@ -197,14 +209,41 @@ private fun EntryCard(viewModel: ExerciseLogViewModel, exercise: Exercise) {
                 }
             }
 
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SetType.entries.forEach { type ->
+                    FilterChip(
+                        selected = viewModel.setType == type,
+                        onClick = { viewModel.selectSetType(type) },
+                        label = { Text(type.label) },
+                    )
+                }
+                FilterChip(
+                    selected = viewModel.drop,
+                    onClick = viewModel::toggleDrop,
+                    enabled = viewModel.canDrop || viewModel.drop,
+                    label = { Text("Drop set") },
+                    leadingIcon = { Text("\u21B3", style = MaterialTheme.typography.labelLarge) },
+                )
+            }
+
             if (weightUnit != null) {
+                if (viewModel.usesMachine) {
+                    StepperField(
+                        label = "Machine (${weightUnit.label})",
+                        value = viewModel.machineText,
+                        onValueChange = viewModel::onMachineChange,
+                        onDecrement = { viewModel.stepMachine(-1) },
+                        onIncrement = { viewModel.stepMachine(1) },
+                        isError = viewModel.machineWeight == null,
+                    )
+                }
                 StepperField(
-                    label = "Weight (${weightUnit.label})",
+                    label = if (viewModel.usesMachine) "Plates (${weightUnit.label})" else "Weight (${weightUnit.label})",
                     value = viewModel.weightText,
                     onValueChange = viewModel::onWeightChange,
                     onDecrement = { viewModel.stepWeight(-1) },
                     onIncrement = { viewModel.stepWeight(1) },
-                    isError = viewModel.weight == null,
+                    isError = viewModel.plates == null,
                 )
                 StepperField(
                     label = "Ratio",
@@ -223,7 +262,7 @@ private fun EntryCard(viewModel: ExerciseLogViewModel, exercise: Exercise) {
                         }
                     },
                 )
-                CalculatedWeight(viewModel.calculatedWeight, viewModel.ratio, weightUnit)
+                CalculatedWeight(viewModel.calculatedWeight, viewModel.ratio, weightUnit, viewModel.usesMachine)
             }
 
             if (measure.usesReps) {
@@ -294,7 +333,9 @@ private fun EntryCard(viewModel: ExerciseLogViewModel, exercise: Exercise) {
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = viewModel::save, modifier = Modifier.weight(1f)) { Text("Save set") }
+                    Button(onClick = viewModel::save, modifier = Modifier.weight(1f)) {
+                        Text(if (viewModel.drop) "Save drop set" else "Save set")
+                    }
                     OutlinedButton(onClick = viewModel::clearForm) { Text("Clear") }
                 }
             }
@@ -303,7 +344,7 @@ private fun EntryCard(viewModel: ExerciseLogViewModel, exercise: Exercise) {
 }
 
 @Composable
-private fun CalculatedWeight(calculated: Double?, ratio: Double?, unit: WeightUnit) {
+private fun CalculatedWeight(calculated: Double?, ratio: Double?, unit: WeightUnit, machine: Boolean) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
         shape = RoundedCornerShape(12.dp),
@@ -320,7 +361,7 @@ private fun CalculatedWeight(calculated: Double?, ratio: Double?, unit: WeightUn
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
-                    "weight × ${WeightMath.format(ratio ?: WeightMath.DEFAULT_RATIO, 3)}",
+                    "${if (machine) "(machine + plates)" else "weight"} × ${WeightMath.format(ratio ?: WeightMath.DEFAULT_RATIO, 3)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -337,7 +378,7 @@ private fun CalculatedWeight(calculated: Double?, ratio: Double?, unit: WeightUn
 
 @Composable
 private fun LoggedSetRow(
-    number: Int,
+    badge: SetBadge,
     exercise: Exercise,
     set: SetEntry,
     trophy: Trophy?,
@@ -345,29 +386,25 @@ private fun LoggedSetRow(
     onClick: () -> Unit,
 ) {
     val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+    val values = set.values
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .padding(start = if (badge.isDrop) DropSetIndent else 0.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(
-            "$number",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.width(28.dp),
-        )
+        SetBadgeLabel(badge)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(exercise.describe(set.values), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(exercise.describe(values), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 TrophyBadge(trophy, Modifier.padding(start = 6.dp))
             }
-            exercise.detail(set.values)?.let {
+            listOfNotNull(setTypeNote(values), machineBreakdown(values), exercise.detail(values)).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -408,13 +445,20 @@ private fun HistoryTab(exercise: Exercise, history: List<HistorySet>, trophies: 
                         Spacer(Modifier.height(8.dp))
                         HorizontalDivider()
                         Spacer(Modifier.height(4.dp))
+                        val badges = SetBadges.of(values)
                         values.forEachIndexed { index, set ->
-                            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val badge = badges[index]
+                            Row(
+                                Modifier.padding(start = if (badge.isDrop) DropSetIndent else 0.dp, top = 3.dp, bottom = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    "${index + 1}",
+                                    badge.text,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(24.dp),
+                                    modifier = Modifier
+                                        .width(24.dp)
+                                        .semantics { contentDescription = badge.description },
                                 )
                                 Text(exercise.describe(set), style = MaterialTheme.typography.bodyMedium)
                                 TrophyBadge(trophies[sets[index].set.id], Modifier.padding(start = 6.dp), size = 16.dp)

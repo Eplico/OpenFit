@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Durations
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.DropSets
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.Trophy
 import com.eplico.openfit.core.WeightMath
@@ -69,7 +71,16 @@ class ExerciseLogViewModel(
 
     // ---- Entry form ----
 
+    /** The weight, or for a machine + plates exercise just the plates. */
     var weightText by mutableStateOf("")
+        private set
+    /** The machine's own weight, for a machine + plates exercise. */
+    var machineText by mutableStateOf("")
+        private set
+    var setType by mutableStateOf(SetType.STANDARD)
+        private set
+    /** True when the set being entered is a drop set of the one before it. */
+    var drop by mutableStateOf(false)
         private set
     var ratioText by mutableStateOf(WeightMath.format(WeightMath.DEFAULT_RATIO))
         private set
@@ -109,7 +120,28 @@ class ExerciseLogViewModel(
     /** Unit the weight is entered in, or null when this exercise has no weight. */
     val unit: WeightUnit? get() = if (weightMode.tracksWeight) weightUnit else null
 
-    val weight: Double? get() = if (weightText.isBlank()) 0.0 else WeightMath.parse(weightText)?.takeIf { it >= 0.0 }
+    /** True when the weight is entered as machine + plates. */
+    val usesMachine: Boolean get() = exercise?.machine == true && weightMode.tracksWeight
+
+    val plates: Double? get() = if (weightText.isBlank()) 0.0 else WeightMath.parse(weightText)?.takeIf { it >= 0.0 }
+    val machineWeight: Double?
+        get() = if (!usesMachine || machineText.isBlank()) 0.0 else WeightMath.parse(machineText)?.takeIf { it >= 0.0 }
+
+    /** The whole weight loaded: the machine plus the plates, or just the weight. */
+    val weight: Double?
+        get() {
+            val p = plates ?: return null
+            val m = machineWeight ?: return null
+            return WeightMath.round(p + m, 3)
+        }
+
+    /** A drop set needs a set before it to drop from. */
+    val canDrop: Boolean
+        get() {
+            val sets = entry?.sets.orEmpty()
+            val editing = editingSetId ?: return sets.isNotEmpty()
+            return sets.indexOfFirst { it.id == editing } > 0
+        }
     val ratio: Double? get() = WeightMath.parse(ratioText)?.takeIf { it > 0.0 }
     val reps: Int? get() = if (repsText.isBlank()) 0 else repsText.toIntOrNull()?.takeIf { it >= 0 }
     val durationSeconds: Int?
@@ -166,10 +198,14 @@ class ExerciseLogViewModel(
         }
     }
 
-    /** Loads [values] into the form exactly as they were logged, units included. */
-    private fun fillForm(values: SetValues) {
-        weightText = if (values.weight > 0.0) WeightMath.format(values.weight) else ""
-        if (values.weight > 0.0) weightUnit = values.unit
+    /**
+     * Loads [values] into the form exactly as they were logged, units included. A set loaded to edit
+     * keeps its type and drop mark; a set copied from history starts as a standard set.
+     */
+    private fun fillForm(values: SetValues, editing: Boolean = false) {
+        fillWeight(values)
+        setType = if (editing) values.type else SetType.STANDARD
+        drop = editing && values.drop
         ratioText = WeightMath.format(values.ratio, 3)
         repsText = values.reps.takeIf { it > 0 }?.toString() ?: ""
         setTime(values.durationSeconds)
@@ -178,7 +214,46 @@ class ExerciseLogViewModel(
         error = null
     }
 
+    /** The weight fields from [values]: machine and plates apart for a machine + plates exercise. */
+    private fun fillWeight(values: SetValues) {
+        if (values.weight > 0.0) weightUnit = values.unit
+        if (usesMachine) {
+            machineText = values.machineWeight.takeIf { it > 0.0 }?.let { WeightMath.format(it) } ?: ""
+            weightText = values.plateWeight.takeIf { it > 0.0 }?.let { WeightMath.format(it) } ?: ""
+        } else {
+            weightText = if (values.weight > 0.0) WeightMath.format(values.weight) else ""
+        }
+    }
+
     fun onWeightChange(text: String) = edit { weightText = text }
+
+    fun onMachineChange(text: String) = edit { machineText = text }
+
+    fun selectSetType(type: SetType) = edit { setType = type }
+
+    /**
+     * Turns the drop mark on or off. Turning it on for a new set also takes about 20% off the set
+     * before it (off the plates, for machine + plates), rounded to the weight step.
+     */
+    fun toggleDrop() = edit {
+        if (drop) {
+            drop = false
+            return@edit
+        }
+        if (!canDrop) return@edit
+        drop = true
+        if (editingSetId != null) return@edit
+        val previous = entry?.sets?.lastOrNull()?.values ?: return@edit
+        if (!weightMode.tracksWeight || previous.weight <= 0.0) return@edit
+        val step = settings.value.increment(previous.unit)
+        fillWeight(
+            if (usesMachine) {
+                previous.copy(weight = previous.machineWeight + DropSets.nextWeight(previous.plateWeight, step))
+            } else {
+                previous.copy(weight = DropSets.nextWeight(previous.weight, step))
+            },
+        )
+    }
 
     fun onRatioChange(text: String) = edit { ratioText = text }
 
@@ -201,6 +276,12 @@ class ExerciseLogViewModel(
     private inline fun edit(block: () -> Unit) {
         block()
         error = null
+    }
+
+    fun stepMachine(direction: Int) = edit {
+        val step = settings.value.increment(unit ?: return@edit)
+        val next = ((WeightMath.parse(machineText) ?: 0.0) + direction * step).coerceAtLeast(0.0)
+        machineText = if (next == 0.0) "" else WeightMath.format(WeightMath.round(next, 3))
     }
 
     fun stepWeight(direction: Int) = edit {
@@ -237,6 +318,9 @@ class ExerciseLogViewModel(
 
     fun clearForm() {
         weightText = ""
+        machineText = ""
+        setType = SetType.STANDARD
+        drop = false
         ratioText = WeightMath.format(WeightMath.DEFAULT_RATIO)
         repsText = ""
         minutesText = ""
@@ -259,6 +343,8 @@ class ExerciseLogViewModel(
                 repository.addSet(entryId, values)
             }
         }
+        // A drop mark is for one set; tap Drop set again for the next drop. The set type carries on.
+        drop = false
         prefillNote = null
     }
 
@@ -271,7 +357,8 @@ class ExerciseLogViewModel(
         val t = if (measure.usesTime) durationSeconds else 0
         val d = if (measure.usesDistance) distance else 0.0
         error = when {
-            w == null -> "Enter a valid weight"
+            tracksWeight && machineWeight == null -> "Enter a valid machine weight"
+            w == null -> if (usesMachine) "Enter a valid plate weight" else "Enter a valid weight"
             r == null -> "Ratio must be greater than 0"
             n == null -> "Reps must be a whole number"
             t == null -> "Enter the time in minutes and seconds"
@@ -291,6 +378,9 @@ class ExerciseLogViewModel(
             durationSeconds = t,
             distance = d,
             distanceUnit = if (measure.usesDistance) distanceUnit else DistanceUnit.KM,
+            type = setType,
+            drop = drop && canDrop,
+            machineWeight = if (tracksWeight && usesMachine) machineWeight ?: 0.0 else 0.0,
         )
     }
 
@@ -303,7 +393,7 @@ class ExerciseLogViewModel(
         }
         val set = current.sets.firstOrNull { it.id == setId } ?: return
         editingSetId = setId
-        fillForm(set.values)
+        fillForm(set.values, editing = true)
         prefillNote = null
     }
 

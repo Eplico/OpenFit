@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.Trophy
 import com.eplico.openfit.core.WeightMode
@@ -100,6 +101,61 @@ class WorkoutRepositoryTest {
         val second = repository.addExerciseToWorkout(day1, squat.id)
         assertEquals(first, second)
         assertEquals(listOf("Barbell Squat"), dayNames(day1))
+    }
+
+    @Test
+    fun setTypesDropsAndMachineWeightAreSaved() = runBlocking {
+        val press = exercise("Leg Press")
+        assertTrue(press.machine)
+        assertTrue(exercise("Hack Squat").machine)
+        assertTrue(!exercise("Barbell Squat").machine)
+
+        val entry = repository.addExerciseToWorkout(day1, press.id)
+        val sets = listOf(
+            SetValues(90.0, WeightUnit.KG, reps = 12, type = SetType.WARMUP, machineWeight = 50.0),
+            SetValues(150.0, WeightUnit.KG, reps = 10, machineWeight = 50.0),
+            SetValues(130.0, WeightUnit.KG, reps = 8, type = SetType.FAILURE, drop = true, machineWeight = 50.0),
+            SetValues(70.0, WeightUnit.KG, reps = 15, type = SetType.COOLDOWN, machineWeight = 50.0),
+        )
+        sets.forEach { repository.addSet(entry, it) }
+        val saved = repository.observeEntry(entry).first()!!.sets.sortedBy { it.position }
+        assertEquals(sets, saved.map { it.values })
+
+        // Editing a set can change its type and drop mark.
+        repository.updateSet(saved[1], saved[1].values.copy(type = SetType.FAILURE))
+        assertEquals(SetType.FAILURE, repository.observeEntry(entry).first()!!.sets.first { it.id == saved[1].id }.setType)
+    }
+
+    @Test
+    fun warmUpsAndCoolDownsEarnNoTrophiesAndDontSetRecords() = runBlocking {
+        val curl = exercise("Barbell Curl").id
+        val entry = repository.addExerciseToWorkout(day1, curl)
+        repository.addSet(entry, SetValues(20.0, WeightUnit.KG, reps = 15, type = SetType.WARMUP))
+        repository.addSet(entry, SetValues(40.0, WeightUnit.KG, reps = 8))
+        repository.addSet(entry, SetValues(30.0, WeightUnit.KG, reps = 10, drop = true))
+        repository.addSet(entry, SetValues(60.0, WeightUnit.KG, reps = 20, type = SetType.COOLDOWN)) // heavier, but a cool-down
+        repository.addSet(entry, SetValues(40.0, WeightUnit.KG, reps = 9, type = SetType.FAILURE))
+        val ids = repository.observeEntry(entry).first()!!.sets.sortedBy { it.position }.map { it.id }
+
+        val trophies = repository.observeTrophies(setOf(curl)).first()
+        assertEquals(listOf(null, Trophy.GOLD, Trophy.BLUE, null, Trophy.SILVER), ids.map { trophies[it] })
+    }
+
+    @Test
+    fun prefillSkipsWarmUpsDropsAndCoolDownsWhenThereIsAWorkingSet() = runBlocking {
+        val bench = exercise("Flat Barbell Bench Press").id
+        val e1 = repository.addExerciseToWorkout(day1, bench)
+        repository.addSet(e1, SetValues(40.0, WeightUnit.KG, reps = 10, type = SetType.WARMUP))
+        assertEquals(40.0, repository.lastSet(bench, day1)!!.set.weight, 0.0) // nothing better yet
+        repository.addSet(e1, SetValues(80.0, WeightUnit.KG, reps = 5))
+        repository.addSet(e1, SetValues(60.0, WeightUnit.KG, reps = 8, drop = true))
+        repository.addSet(e1, SetValues(40.0, WeightUnit.KG, reps = 15, type = SetType.COOLDOWN))
+        val e2 = repository.addExerciseToWorkout(day2, bench)
+        repository.addSet(e2, SetValues(45.0, WeightUnit.KG, reps = 10, type = SetType.WARMUP))
+
+        val last = repository.lastSet(bench, day2)!!
+        assertEquals(day1, last.date)
+        assertEquals(80.0, last.set.weight, 0.0)
     }
 
     @Test

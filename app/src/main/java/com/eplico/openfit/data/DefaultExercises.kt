@@ -7,6 +7,8 @@ data class DefaultExercise(
     val name: String,
     val measure: Measure = Measure.REPS,
     val weightMode: WeightMode = WeightMode.DEFAULT,
+    /** Machine + plates: the machine's own weight and the plates are entered separately. */
+    val machine: Boolean = false,
 )
 
 /** Starter library inserted when the database is first created. Users can edit or delete any of it. */
@@ -14,7 +16,10 @@ object DefaultExercises {
     /** Where exercises go when their category is deleted or unknown. */
     const val OTHER = "Other"
 
-    private fun lifts(vararg names: String) = names.map { DefaultExercise(it) }
+    /** Plate-loaded machines in the starter library, whose sets split into machine weight + plates. */
+    val machinesWithPlates: Set<String> = setOf("Leg Press", "Hack Squat")
+
+    private fun lifts(vararg names: String) = names.map { DefaultExercise(it, machine = it in machinesWithPlates) }
 
     private fun cardio(name: String, measure: Measure = Measure.DISTANCE_TIME) =
         DefaultExercise(name, measure, WeightMode.NONE)

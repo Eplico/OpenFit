@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Relation
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.WeightMode
 import com.eplico.openfit.core.WeightUnit
@@ -24,8 +25,10 @@ data class Exercise(
     val category: String,
     /** What each set records besides weight: reps, time, distance, or distance + time. */
     val measure: Measure = Measure.REPS,
-    /** Whether the exercise has a weight, and whether it follows the workout's kg/lb or is fixed. */
+    /** Whether the exercise has a weight, and the unit its new sets start in. */
     val weightMode: WeightMode = WeightMode.DEFAULT,
+    /** Machine + plates: the machine's own weight and the plates are entered separately. */
+    val machine: Boolean = false,
 )
 
 /** A user-editable exercise category. [position] orders the picker and the categories screen. */
@@ -83,9 +86,10 @@ data class WorkoutExercise(
 )
 
 /**
- * A logged set. [weight] is stored exactly as typed, in [unit]; the calculated weight is
- * [weight] × [ratio]. Displaying in a different unit converts on the fly. Fields the exercise
- * doesn't use (e.g. reps for a run) are 0.
+ * A logged set. [weight] is stored exactly as entered (machine + plates added up), in [unit]; the
+ * calculated weight is [weight] × [ratio]. [machineWeight] is the machine's own part of [weight].
+ * Fields the exercise doesn't use (e.g. reps for a run) are 0. [dropSet] marks a drop set, done
+ * straight after the set before it.
  */
 @Entity(
     tableName = "sets",
@@ -111,6 +115,9 @@ data class SetEntry(
     val durationSeconds: Int = 0,
     val distance: Double = 0.0,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val setType: SetType = SetType.STANDARD,
+    val dropSet: Boolean = false,
+    val machineWeight: Double = 0.0,
 )
 
 val SetEntry.values: SetValues
@@ -122,7 +129,29 @@ val SetEntry.values: SetValues
         durationSeconds = durationSeconds,
         distance = distance,
         distanceUnit = distanceUnit,
+        type = setType,
+        drop = dropSet,
+        machineWeight = machineWeight,
     )
+
+/** A new row for [values] as set [position] of a workout entry. */
+fun SetValues.toEntry(workoutExerciseId: Long, position: Int, loggedAt: Long): SetEntry =
+    SetEntry(workoutExerciseId = workoutExerciseId, weight = 0.0, unit = unit, ratio = 1.0, reps = 0, position = position, loggedAt = loggedAt)
+        .withValues(this)
+
+/** This row with every logged number replaced by [values]. */
+fun SetEntry.withValues(values: SetValues): SetEntry = copy(
+    weight = values.weight,
+    unit = values.unit,
+    ratio = values.ratio,
+    reps = values.reps,
+    durationSeconds = values.durationSeconds,
+    distance = values.distance,
+    distanceUnit = values.distanceUnit,
+    setType = values.type,
+    dropSet = values.drop,
+    machineWeight = values.machineWeight,
+)
 
 @Entity(tableName = "presets")
 data class Preset(

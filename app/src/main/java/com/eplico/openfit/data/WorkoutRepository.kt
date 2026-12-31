@@ -39,13 +39,20 @@ class WorkoutRepository(
         category: String,
         measure: Measure = Measure.REPS,
         weightMode: WeightMode = WeightMode.DEFAULT,
+        machine: Boolean = false,
     ): Result<Long> = db.withTransaction {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return@withTransaction Result.failure(IllegalArgumentException("Name can't be empty"))
         if (exerciseDao.findByName(cleanName) != null) {
             return@withTransaction Result.failure(IllegalArgumentException("\"$cleanName\" already exists"))
         }
-        val exercise = Exercise(name = cleanName, category = ensureCategory(category), measure = measure, weightMode = weightMode)
+        val exercise = Exercise(
+            name = cleanName,
+            category = ensureCategory(category),
+            measure = measure,
+            weightMode = weightMode,
+            machine = machine,
+        )
         Result.success(exerciseDao.insert(exercise))
     }
 
@@ -204,37 +211,14 @@ class WorkoutRepository(
         workoutDao.observeEntry(workoutExerciseId)
 
     suspend fun addSet(workoutExerciseId: Long, values: SetValues): Long = db.withTransaction {
-        setDao.insert(
-            SetEntry(
-                workoutExerciseId = workoutExerciseId,
-                weight = values.weight,
-                unit = values.unit,
-                ratio = values.ratio,
-                reps = values.reps,
-                position = setDao.maxPosition(workoutExerciseId) + 1,
-                loggedAt = System.currentTimeMillis(),
-                durationSeconds = values.durationSeconds,
-                distance = values.distance,
-                distanceUnit = values.distanceUnit,
-            ),
-        )
+        setDao.insert(values.toEntry(workoutExerciseId, setDao.maxPosition(workoutExerciseId) + 1, System.currentTimeMillis()))
     }
 
-    suspend fun updateSet(set: SetEntry, values: SetValues) = setDao.update(
-        set.copy(
-            weight = values.weight,
-            unit = values.unit,
-            ratio = values.ratio,
-            reps = values.reps,
-            durationSeconds = values.durationSeconds,
-            distance = values.distance,
-            distanceUnit = values.distanceUnit,
-        ),
-    )
+    suspend fun updateSet(set: SetEntry, values: SetValues) = setDao.update(set.withValues(values))
 
     suspend fun deleteSet(setId: Long) = setDao.delete(setId)
 
-    /** The set used to prefill the entry form: the latest one logged on or before [date]. */
+    /** The set used to prefill the entry form: the latest working set on or before [date], else the latest set. */
     suspend fun lastSet(exerciseId: Long, date: LocalDate): HistorySet? = setDao.lastSetOnOrBefore(exerciseId, date)
 
     fun observeHistory(exerciseId: Long): Flow<List<HistorySet>> = setDao.observeHistory(exerciseId)
@@ -384,6 +368,7 @@ class WorkoutRepository(
                     category = categoryFor(exercise.category),
                     measure = exercise.measure,
                     weightMode = exercise.weightMode,
+                    machine = exercise.machine,
                 ),
             )
             exerciseIds[name.lowercase()] = id
@@ -411,22 +396,7 @@ class WorkoutRepository(
                     skipped++
                     continue
                 }
-                item.sets.forEachIndexed { index, set ->
-                    setDao.insert(
-                        SetEntry(
-                            workoutExerciseId = entryId,
-                            weight = set.weight,
-                            unit = set.unit,
-                            ratio = set.ratio,
-                            reps = set.reps,
-                            position = index,
-                            loggedAt = now,
-                            durationSeconds = set.durationSeconds,
-                            distance = set.distance,
-                            distanceUnit = set.distanceUnit,
-                        ),
-                    )
-                }
+                item.sets.forEachIndexed { index, set -> setDao.insert(set.toEntry(entryId, index, now)) }
                 setsAdded += item.sets.size
                 daysWithNewSets += day.date
             }
@@ -462,7 +432,7 @@ class WorkoutRepository(
     }
 
     private fun Exercise.toBackup() =
-        BackupExercise(name = name, category = category, measure = measure, weightMode = weightMode)
+        BackupExercise(name = name, category = category, measure = measure, weightMode = weightMode, machine = machine)
 
     private fun reorder(ids: MutableList<Long>, id: Long, delta: Int): Boolean {
         val from = ids.indexOf(id)

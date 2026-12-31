@@ -1,8 +1,13 @@
 package com.eplico.openfit.core
 
 /**
- * The numbers that make up one logged set. [weight] is what was entered, in [unit];
+ * The numbers that make up one logged set. [weight] is the whole weight loaded, in [unit];
  * [calculatedWeight] applies the [ratio] on top of it. Fields an exercise doesn't use stay 0.
+ *
+ * For a "machine + plates" exercise, [machineWeight] is the part of [weight] that is the machine
+ * itself (a leg press sled, say) and [plateWeight] the rest. [type] says whether it was a warm-up,
+ * a standard set, a set to failure or a cool-down; [drop] marks a drop set, done straight after the
+ * set before it with less weight.
  */
 data class SetValues(
     val weight: Double,
@@ -12,12 +17,26 @@ data class SetValues(
     val durationSeconds: Int = 0,
     val distance: Double = 0.0,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val type: SetType = SetType.STANDARD,
+    val drop: Boolean = false,
+    val machineWeight: Double = 0.0,
 ) {
     val calculatedWeight: Double get() = WeightMath.calculatedWeight(weight, ratio)
 
-    /** Same set expressed in [target] units (everything but the weight carries over). */
+    /** The plates on a machine + plates exercise: the weight minus the machine's own. */
+    val plateWeight: Double get() = WeightMath.round(weight - machineWeight, 3)
+
+    /** Same set expressed in [target] units (everything but the weights carries over). */
     fun inUnit(target: WeightUnit): SetValues =
-        if (target == unit) this else copy(weight = WeightMath.convertForEntry(weight, unit, target), unit = target)
+        if (target == unit) {
+            this
+        } else {
+            copy(
+                weight = WeightMath.convertForEntry(weight, unit, target),
+                machineWeight = WeightMath.convertForEntry(machineWeight, unit, target),
+                unit = target,
+            )
+        }
 
     fun calculatedWeightIn(target: WeightUnit): Double = unit.convert(calculatedWeight, target)
 

@@ -133,6 +133,19 @@ fun ExerciseEditorScreen(
                         )
                     }
                 }
+                if (viewModel.weightMode.tracksWeight) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Machine + plates", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Enter the machine's own weight (a leg press sled, say) and the plates separately.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = viewModel.machine, onCheckedChange = viewModel::onMachineChange)
+                    }
+                }
             }
 
             if (viewModel.targetsWorkout || viewModel.targetsPreset) {

@@ -2,6 +2,7 @@ package com.eplico.openfit.core.backup
 
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.WeightMode
 import com.eplico.openfit.core.WeightUnit
@@ -19,7 +20,7 @@ class BackupSpreadsheetTest {
     private val cable = BackupExercise("Cable Row (single arm)", "Back")
     private val running = BackupExercise("Running", "Cardio", Measure.DISTANCE_TIME, WeightMode.NONE)
     private val plank = BackupExercise("Plank", "Core", Measure.TIME, WeightMode.NONE)
-    private val press = BackupExercise("Leg Press", "Legs", Measure.REPS, WeightMode.LB)
+    private val press = BackupExercise("Leg Press", "Legs", Measure.REPS, WeightMode.LB, machine = true)
 
     private val sample = Backup(
         exercises = listOf(squat, bench, cable, BackupExercise("Zercher Squat", "Legs"), running, plank, press),
@@ -27,12 +28,20 @@ class BackupSpreadsheetTest {
             BackupWorkout(
                 date = LocalDate.of(2026, 9, 30),
                 exercises = listOf(
-                    BackupWorkoutExercise(squat, listOf(SetValues(225.0, WeightUnit.LB, 1.0, 5), SetValues(235.0, WeightUnit.LB, 1.0, 3))),
+                    BackupWorkoutExercise(
+                        squat,
+                        listOf(
+                            SetValues(135.0, WeightUnit.LB, 1.0, 8, type = SetType.WARMUP),
+                            SetValues(225.0, WeightUnit.LB, 1.0, 5),
+                            SetValues(235.0, WeightUnit.LB, 1.0, 3, type = SetType.FAILURE),
+                            SetValues(185.0, WeightUnit.LB, 1.0, 6, drop = true),
+                        ),
+                    ),
                     BackupWorkoutExercise(cable, listOf(SetValues(40.0, WeightUnit.KG, 0.5, 12))),
                     BackupWorkoutExercise(bench, emptyList()),
                     BackupWorkoutExercise(running, listOf(SetValues(0.0, WeightUnit.KG, durationSeconds = 1530, distance = 5.0, distanceUnit = DistanceUnit.MI))),
                     BackupWorkoutExercise(plank, listOf(SetValues(0.0, WeightUnit.KG, durationSeconds = 90))),
-                    BackupWorkoutExercise(press, listOf(SetValues(180.0, WeightUnit.LB, 1.0, 10))),
+                    BackupWorkoutExercise(press, listOf(SetValues(180.0, WeightUnit.LB, 1.0, 10, machineWeight = 90.0))),
                 ),
             ),
             BackupWorkout(
@@ -63,7 +72,7 @@ class BackupSpreadsheetTest {
             workouts = sample.workouts.sortedBy { it.date },
         )
         assertEquals(expected, parsed.backup)
-        assertEquals(7, parsed.backup.setCount)
+        assertEquals(9, parsed.backup.setCount)
     }
 
     @Test
@@ -74,7 +83,7 @@ class BackupSpreadsheetTest {
         assertEquals(
             listOf(
                 "Date", "Exercise", "Category", "Set", "Weight", "Unit", "Ratio", "Calculated Weight", "Reps",
-                "Time", "Distance", "Distance Unit",
+                "Time", "Distance", "Distance Unit", "Type", "Drop", "Machine Weight",
             ),
             sets.header,
         )
@@ -86,6 +95,15 @@ class BackupSpreadsheetTest {
         assertEquals(Cell.Number(20.0), cableRow[7]) // calculated weight = 40 × 0.5
         assertEquals(Cell.Number(12.0), cableRow[8])
         assertEquals(Cell.Empty, cableRow[9])
+        assertEquals(Cell.Text("Standard"), cableRow[12])
+        assertEquals(Cell.Empty, cableRow[13])
+
+        val squatRows = sets.rows.filter { (it[1] as Cell.Text).value == squat.name }
+        assertEquals(listOf("Warm-up", "Standard", "To failure", "Standard"), squatRows.map { (it[12] as Cell.Text).value })
+        assertEquals(listOf(Cell.Empty, Cell.Empty, Cell.Empty, Cell.Text("Yes")), squatRows.map { it[13] })
+        val pressRow = sets.rows.first { (it[1] as Cell.Text).value == press.name }
+        assertEquals(Cell.Number(180.0), pressRow[4]) // the whole weight
+        assertEquals(Cell.Number(90.0), pressRow[14]) // of which the machine
 
         val runRow = sets.rows.first { (it[1] as Cell.Text).value == running.name }
         assertEquals(List(4) { Cell.Empty }, runRow.subList(4, 8)) // no weight columns for "No weight"
@@ -194,6 +212,57 @@ class BackupSpreadsheetTest {
         )
         val inKg = BackupSpreadsheet.fromWorkbook(sheet, defaultUnit = WeightUnit.KG).backup.workouts.last()
         assertEquals(WeightUnit.KG, inKg.exercises.single().sets.single().unit)
+    }
+
+    @Test
+    fun olderSheetsWithoutTypeDropOrMachineColumnsReadAsStandardSets() {
+        val parsed = BackupSpreadsheet.fromWorkbook(
+            workbook(
+                "Sets" to listOf(
+                    listOf("Date", "Exercise", "Weight", "Unit", "Reps"),
+                    listOf("2026-09-01", "Leg Press", "150", "kg", "10"),
+                ),
+                "Exercises" to listOf(listOf("Exercise", "Category", "Measure", "Weight"), listOf("Leg Press", "Legs", "Reps", "Default unit")),
+            ),
+        )
+        assertEquals(emptyList<String>(), parsed.warnings)
+        assertEquals(listOf(SetValues(150.0, WeightUnit.KG, 1.0, 10)), parsed.backup.workouts.single().exercises.single().sets)
+        assertEquals(false, parsed.backup.exercises.single().machine)
+    }
+
+    @Test
+    fun handMadeTypeDropAndMachineColumns() {
+        val parsed = BackupSpreadsheet.fromWorkbook(
+            workbook(
+                "Sets" to listOf(
+                    listOf("Date", "Exercise", "Weight", "Reps", "Type", "Drop", "Machine Weight"),
+                    listOf("2026-09-01", "Hack Squat", "60", "10", "warmup", "", "40"),
+                    listOf("2026-09-01", "Hack Squat", "120", "8", "", "", "40"),
+                    listOf("2026-09-01", "Hack Squat", "100", "6", "failure", "yes", "40"),
+                    listOf("2026-09-01", "Hack Squat", "100", "6", "superset", "", ""),
+                    listOf("2026-09-01", "Hack Squat", "100", "6", "", "maybe", ""),
+                    listOf("2026-09-01", "Hack Squat", "30", "6", "", "", "40"),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "Sets row 5: type must be Warm-up, Standard, To failure or Cool-down (got \"superset\")",
+                "Sets row 6: drop must be Yes or left empty (got \"maybe\")",
+                "Sets row 7: the machine weight is more than the whole weight",
+            ),
+            parsed.warnings,
+        )
+        assertEquals(
+            listOf(
+                SetValues(60.0, WeightUnit.KG, 1.0, 10, type = SetType.WARMUP, machineWeight = 40.0),
+                SetValues(120.0, WeightUnit.KG, 1.0, 8, machineWeight = 40.0),
+                SetValues(100.0, WeightUnit.KG, 1.0, 6, type = SetType.FAILURE, drop = true, machineWeight = 40.0),
+            ),
+            parsed.backup.workouts.single().exercises.single().sets,
+        )
+        // No Exercises sheet: a machine weight in the sets makes it a machine + plates exercise.
+        assertEquals(true, parsed.backup.exercises.single().machine)
     }
 
     @Test

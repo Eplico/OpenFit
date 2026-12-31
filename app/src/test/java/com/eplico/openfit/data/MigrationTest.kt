@@ -33,7 +33,7 @@ class MigrationTest {
 
     private fun openCurrent(): OpenFitDatabase =
         Room.databaseBuilder(context, OpenFitDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     private fun createVersion1Database(fill: SupportSQLiteDatabase.() -> Unit) {
@@ -112,7 +112,7 @@ class MigrationTest {
         createVersion1Database {
             execSQL(
                 "INSERT INTO exercises (id, name, category) VALUES (1, 'Face Pull', 'Back'), (2, 'cable face pull', 'Shoulders'), " +
-                    "(3, 'Leg Extension', 'Legs'), (4, 'Barbell Curl', 'Biceps')",
+                    "(3, 'Leg Extension', 'Legs'), (4, 'Barbell Curl', 'Biceps'), (5, 'leg press', 'Legs')",
             )
             // Bring it to version 2, then delete the Biceps category the way the app does (its exercises move to Other).
             MIGRATION_1_2.migrate(this)
@@ -138,6 +138,9 @@ class MigrationTest {
             // Version 4: "Match workout" becomes "Default unit"; a fixed unit stays.
             assertEquals(WeightMode.DEFAULT, exercises.getValue("Leg Extension Machine").weightMode)
             assertEquals(WeightMode.LB, exercises.getValue("Barbell Curl").weightMode)
+            // Version 5: the starter plate-loaded machines become machine + plates; nothing else does.
+            assertTrue(exercises.getValue("leg press").machine)
+            assertTrue(exercises.values.filter { it.name != "leg press" }.none { it.machine })
         } finally {
             db.close()
         }

@@ -3,6 +3,7 @@ package com.eplico.openfit.core.backup
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Durations
 import com.eplico.openfit.core.Measure
+import com.eplico.openfit.core.SetType
 import com.eplico.openfit.core.SetValues
 import com.eplico.openfit.core.WeightMath
 import com.eplico.openfit.core.WeightMode
@@ -21,10 +22,11 @@ data class ParsedBackup(
  * Converts a [Backup] to and from an .xlsx workbook with four sheets:
  *
  * - **Sets**: one row per set (Date, Exercise, Category, Set, Weight, Unit, Ratio,
- *   Calculated Weight, Reps, Time, Distance, Distance Unit). A row with no weight, reps, time or
- *   distance is an exercise that was planned for that day but not logged.
+ *   Calculated Weight, Reps, Time, Distance, Distance Unit, Type, Drop, Machine Weight). Weight is
+ *   the whole weight loaded; Machine Weight is the machine's own part of it. A row with no weight,
+ *   reps, time or distance is an exercise that was planned for that day but not logged.
  * - **Presets**: one row per exercise in a preset (Preset, Order, Exercise, Category).
- * - **Exercises**: the exercise library (Exercise, Category, Measure, Weight).
+ * - **Exercises**: the exercise library (Exercise, Category, Measure, Weight, Machine + Plates).
  * - **Categories**: category names in display order.
  *
  * Reading is lenient so a sheet edited by hand (or written by an older OpenFit) still imports:
@@ -55,6 +57,11 @@ object BackupSpreadsheet {
     private const val PRESET = "Preset"
     private const val ORDER = "Order"
     private const val MEASURE = "Measure"
+    private const val TYPE = "Type"
+    private const val DROP = "Drop"
+    private const val MACHINE_WEIGHT = "Machine Weight"
+    private const val MACHINE = "Machine + Plates"
+    private const val YES = "Yes"
 
     fun write(backup: Backup, out: OutputStream) = Xlsx.write(toSheets(backup), out)
 
@@ -74,7 +81,7 @@ object BackupSpreadsheet {
                 val exercise = entry.exercise
                 val leading = listOf(Cell.Date(workout.date), Cell.Text(exercise.name), Cell.Text(exercise.category))
                 if (entry.sets.isEmpty()) {
-                    rows += leading + List(9) { Cell.Empty }
+                    rows += leading + List(12) { Cell.Empty }
                 }
                 entry.sets.forEachIndexed { index, set ->
                     val weight = if (exercise.weightMode.tracksWeight) {
@@ -96,15 +103,21 @@ object BackupSpreadsheet {
                             if (set.durationSeconds > 0) Cell.Text(Durations.format(set.durationSeconds)) else Cell.Empty,
                             if (set.distance > 0.0) Cell.Number(set.distance) else Cell.Empty,
                             if (showDistanceUnit) Cell.Text(set.distanceUnit.label) else Cell.Empty,
+                            Cell.Text(set.type.label),
+                            if (set.drop) Cell.Text(YES) else Cell.Empty,
+                            if (exercise.weightMode.tracksWeight && set.machineWeight > 0.0) Cell.Number(set.machineWeight) else Cell.Empty,
                         )
                 }
             }
         }
         return Sheet(
             name = SETS,
-            header = listOf(DATE, EXERCISE, CATEGORY, SET, WEIGHT, UNIT, RATIO, CALCULATED, REPS, TIME, DISTANCE, DISTANCE_UNIT),
+            header = listOf(
+                DATE, EXERCISE, CATEGORY, SET, WEIGHT, UNIT, RATIO, CALCULATED, REPS, TIME, DISTANCE, DISTANCE_UNIT,
+                TYPE, DROP, MACHINE_WEIGHT,
+            ),
             rows = rows,
-            columnWidths = listOf(12.0, 30.0, 12.0, 6.0, 9.0, 6.0, 7.0, 18.0, 6.0, 9.0, 10.0, 14.0),
+            columnWidths = listOf(12.0, 30.0, 12.0, 6.0, 9.0, 6.0, 7.0, 18.0, 6.0, 9.0, 10.0, 14.0, 11.0, 6.0, 16.0),
         )
     }
 
@@ -133,11 +146,19 @@ object BackupSpreadsheet {
 
     private fun exercisesSheet(backup: Backup): Sheet = Sheet(
         name = EXERCISES,
-        header = listOf(EXERCISE, CATEGORY, MEASURE, WEIGHT),
+        header = listOf(EXERCISE, CATEGORY, MEASURE, WEIGHT, MACHINE),
         rows = backup.exercises
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, BackupExercise::category).thenBy(String.CASE_INSENSITIVE_ORDER, BackupExercise::name))
-            .map { listOf(Cell.Text(it.name), Cell.Text(it.category), Cell.Text(it.measure.label), Cell.Text(it.weightMode.label)) },
-        columnWidths = listOf(30.0, 12.0, 16.0, 14.0),
+            .map {
+                listOf(
+                    Cell.Text(it.name),
+                    Cell.Text(it.category),
+                    Cell.Text(it.measure.label),
+                    Cell.Text(it.weightMode.label),
+                    if (it.machine) Cell.Text(YES) else Cell.Empty,
+                )
+            },
+        columnWidths = listOf(30.0, 12.0, 16.0, 14.0, 16.0),
     )
 
     private fun categoriesSheet(backup: Backup): Sheet = Sheet(
@@ -208,9 +229,12 @@ object BackupSpreadsheet {
         val durationSeconds: Int,
         val distance: Double,
         val distanceUnit: DistanceUnit,
+        val type: SetType,
+        val drop: Boolean,
+        val machineWeight: Double,
     ) {
         fun toSetValues(fallbackUnit: WeightUnit) =
-            SetValues(weight, unit ?: fallbackUnit, ratio, reps, durationSeconds, distance, distanceUnit)
+            SetValues(weight, unit ?: fallbackUnit, ratio, reps, durationSeconds, distance, distanceUnit, type, drop, machineWeight)
     }
 
     private class PendingExercise(val name: String, var category: String) {
@@ -228,6 +252,7 @@ object BackupSpreadsheet {
         var category: String,
         val measure: Measure? = null,
         val weightMode: WeightMode? = null,
+        val machine: Boolean? = null,
     ) {
         val sets = ArrayList<PendingSet>()
 
@@ -245,7 +270,7 @@ object BackupSpreadsheet {
             } else {
                 WeightMode.DEFAULT
             }
-            return BackupExercise(name, category, measure, weightMode)
+            return BackupExercise(name, category, measure, weightMode, machine ?: sets.any { it.machineWeight > 0.0 })
         }
     }
 
@@ -288,6 +313,12 @@ object BackupSpreadsheet {
                 val ratio = if (ratioText.isEmpty()) WeightMath.DEFAULT_RATIO else WeightMath.parse(ratioText)?.takeIf { it > 0.0 }
                 val unitText = table.value(row, UNIT)
                 val unit = if (unitText.isEmpty()) null else parseUnit(unitText)
+                val typeText = table.value(row, TYPE)
+                val type = if (typeText.isEmpty()) SetType.STANDARD else SetType.parse(typeText)
+                val dropText = table.value(row, DROP)
+                val drop = parseYesNo(dropText)
+                val machineText = table.value(row, MACHINE_WEIGHT)
+                val machineWeight = if (machineText.isEmpty()) 0.0 else WeightMath.parse(machineText)?.takeIf { it >= 0.0 }
                 val problem = when {
                     weight == null -> "couldn't read the weight \"$weightText\""
                     reps == null -> "reps must be a whole number (got \"$repsText\")"
@@ -296,16 +327,20 @@ object BackupSpreadsheet {
                     distanceUnit == null -> "distance unit must be m, km or mi (got \"$distanceUnitText\")"
                     ratio == null -> "ratio must be a number above 0 (got \"$ratioText\")"
                     unitText.isNotEmpty() && unit == null -> "unit must be kg or lb (got \"$unitText\")"
+                    type == null -> "type must be Warm-up, Standard, To failure or Cool-down (got \"$typeText\")"
+                    drop == null -> "drop must be Yes or left empty (got \"$dropText\")"
+                    machineWeight == null -> "couldn't read the machine weight \"$machineText\""
+                    machineWeight > weight -> "the machine weight is more than the whole weight"
                     reps == 0 && duration == 0 && distance == 0.0 -> "needs reps, a time or a distance"
                     else -> null
                 }
                 if (problem != null || weight == null || reps == null || duration == null ||
-                    distance == null || distanceUnit == null || ratio == null
+                    distance == null || distanceUnit == null || ratio == null || type == null || drop == null || machineWeight == null
                 ) {
                     warnings += "$SETS row $rowNumber: $problem"
                     continue
                 }
-                PendingSet(weight, unit, ratio, reps, duration, distance, distanceUnit)
+                PendingSet(weight, unit, ratio, reps, duration, distance, distanceUnit, type, drop, machineWeight)
             }
 
             val day = days.getOrPut(date) { PendingDay(date) }
@@ -334,7 +369,13 @@ object BackupSpreadsheet {
             if (weightText.isNotEmpty() && weightMode == null) {
                 warnings += "$EXERCISES row $rowNumber: unknown weight setting \"$weightText\" (use Default unit, kg, lb or No weight)"
             }
-            Definition(name, table.value(row, CATEGORY), measure, weightMode)
+            val machineText = table.value(row, MACHINE)
+            val machine = parseYesNo(machineText)
+            if (machine == null) {
+                warnings += "$EXERCISES row $rowNumber: \"$MACHINE\" must be Yes or left empty (got \"$machineText\")"
+            }
+            // A sheet without the column (OpenFit 0.5 and earlier) leaves it to be worked out from the sets.
+            Definition(name, table.value(row, CATEGORY), measure, weightMode, if (table.has(MACHINE)) machine ?: false else null)
         }.distinctBy { it.name.lowercase() }
     }
 
@@ -385,6 +426,13 @@ object BackupSpreadsheet {
             return if (serial >= 1.0 && serial < 2_958_466.0) Xlsx.fromExcelSerial(serial) else null
         }
         return runCatching { LocalDate.parse(trimmed.take(10)) }.getOrNull()
+    }
+
+    /** "Yes" / "No" (and the usual variants); empty is No; anything else is null. */
+    fun parseYesNo(text: String): Boolean? = when (text.trim().lowercase()) {
+        "", "no", "n", "false", "0" -> false
+        "yes", "y", "true", "1", "x", "\u2713", "drop" -> true
+        else -> null
     }
 
     fun parseUnit(text: String): WeightUnit? = when (text.trim().lowercase()) {
