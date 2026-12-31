@@ -106,6 +106,7 @@ class AppSmokeTest {
         waitFor(hasText("No presets yet"))
 
         compose.onNodeWithText("Settings").performClick()
+        waitFor(hasText("Check for updates"))
         waitFor(hasText("Default unit"))
         waitFor(hasText("Accent colour"))
         waitFor(hasText("Trophies"))

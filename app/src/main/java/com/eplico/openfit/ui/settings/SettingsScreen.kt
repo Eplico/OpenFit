@@ -92,6 +92,10 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
         ) {
+            SectionTitle("Updates")
+            UpdatesSection(viewModel)
+
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             SectionTitle("Appearance")
             ListItem(
                 headlineContent = { Text("Accent colour") },

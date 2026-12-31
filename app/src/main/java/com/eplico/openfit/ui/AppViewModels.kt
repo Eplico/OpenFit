@@ -50,7 +50,7 @@ object AppViewModels {
         }
         initializer {
             val c = container()
-            SettingsViewModel(c.settings, c.backups)
+            SettingsViewModel(c.settings, c.backups, c.updater)
         }
     }
 

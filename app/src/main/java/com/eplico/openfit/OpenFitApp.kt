@@ -2,6 +2,7 @@ package com.eplico.openfit
 
 import android.app.Application
 import android.content.Context
+import com.eplico.openfit.data.AppUpdater
 import com.eplico.openfit.data.BackupManager
 import com.eplico.openfit.data.OpenFitDatabase
 import com.eplico.openfit.data.SettingsRepository
@@ -25,6 +26,7 @@ class AppContainer(context: Context) {
     val settings = SettingsRepository(context)
     val repository = WorkoutRepository(database, settings)
     val backups = BackupManager(context, repository)
+    val updater = AppUpdater(context)
 
     private var today = LocalDate.now()
 

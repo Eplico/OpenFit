@@ -33,9 +33,13 @@ A simple, offline workout log for Android, in the spirit of FitNotes and Verifit
 
 ## Getting the app
 
-Every push builds the app on GitHub Actions. Open the latest **Build** run under the repo's *Actions* tab and download the `openfit-apk` artifact. Then install `app-release.apk` (or `app-debug.apk`) on your phone; you'll need to allow installs from unknown sources.
+**Install:** on your phone, open **<https://github.com/Eplico/OpenFit/releases/latest/download/OpenFit.apk>** (no GitHub account needed) and open the downloaded file. Android asks once to allow installs from your browser. This link always gives the newest release.
 
-> The release APK is signed with the debug key so it can be sideloaded as-is. Set up a real signing config before publishing it to a store.
+**Update:** in OpenFit, go to Settings → Updates → **Check for updates**, then **Download and install**. The first time, Android asks you to let OpenFit install apps. Updates install over the old version and keep all your data.
+
+Every release is signed with the same key, which is what lets updates install in place. The key lives in the repository secret `OPENFIT_KEYSTORE` (a base64-encoded PKCS12 keystore, alias `openfit`). Builds without the secret, such as pull requests from forks, are signed with a throwaway debug key and are never published.
+
+**How releases happen:** every push builds and tests the app on GitHub Actions. When a push to the default branch carries a new `versionName` (in `app/build.gradle.kts`), the workflow publishes it as release `v<versionName>` with `OpenFit.apk` attached, using the commit message as the release notes. Each build's APKs are also kept for 90 days as the `openfit-apk` artifact of its Actions run.
 
 ## Spreadsheet format
 

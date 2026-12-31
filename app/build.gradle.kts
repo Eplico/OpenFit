@@ -5,6 +5,12 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+/**
+ * The permanent release key, when the build has it (CI decodes the OPENFIT_KEYSTORE secret into
+ * this file). Without it the release APK is signed with the debug key, which changes per machine.
+ */
+val releaseKeystore: File? = System.getenv("OPENFIT_KEYSTORE_FILE")?.let(::file)?.takeIf { it.isFile }
+
 android {
     namespace = "com.eplico.openfit"
     compileSdk = 35
@@ -13,8 +19,20 @@ android {
         applicationId = "com.eplico.openfit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storeType = "PKCS12"
+                storePassword = "openfit-release"
+                keyAlias = "openfit"
+                keyPassword = "openfit-release"
+            }
+        }
     }
 
     buildTypes {
@@ -24,9 +42,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Signed with the debug key so the release APK can be sideloaded as-is.
-            // Replace with a real signing config before publishing to a store.
-            signingConfig = signingConfigs.getByName("debug")
+            // The permanent key keeps updates installing over the old app. The password only unlocks
+            // the keystore file, which is itself the secret.
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 

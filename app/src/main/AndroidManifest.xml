@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only used when you tap "Check for updates": reads the latest GitHub release and downloads it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets OpenFit hand a downloaded update to Android's installer (you allow it once). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".OpenFitApp"
         android:allowBackup="true"

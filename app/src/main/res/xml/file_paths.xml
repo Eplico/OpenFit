@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files other apps may read when the user shares an export. Keep in sync with BackupManager. -->
+<!-- Files other apps may read: a shared export (BackupManager) and a downloaded update (AppUpdater). -->
 <paths>
     <cache-path name="exports" path="exports/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

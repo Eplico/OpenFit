@@ -1,5 +1,6 @@
 package com.eplico.openfit.ui.settings
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,9 +11,11 @@ import com.eplico.openfit.core.AccentColor
 import com.eplico.openfit.core.DistanceUnit
 import com.eplico.openfit.core.Trophy
 import com.eplico.openfit.core.WeightUnit
+import com.eplico.openfit.data.AppUpdater
 import com.eplico.openfit.data.BackupManager
 import com.eplico.openfit.data.ImportResult
 import com.eplico.openfit.data.PreparedImport
+import com.eplico.openfit.data.ReleaseInfo
 import com.eplico.openfit.data.SettingsRepository
 import com.eplico.openfit.data.UserSettings
 import kotlinx.coroutines.CancellationException
@@ -22,9 +25,23 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 
+/** Where checking for and installing an update has got to. */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data object NoReleases : UpdateState
+
+    /** [needsPermission]: Android first needs OpenFit allowed to install apps (the page was opened). */
+    data class Available(val release: ReleaseInfo, val needsPermission: Boolean = false) : UpdateState
+    data class Downloading(val release: ReleaseInfo, val percent: Int) : UpdateState
+    data class Failed(val message: String, val release: ReleaseInfo? = null) : UpdateState
+}
+
 class SettingsViewModel(
     private val repository: SettingsRepository,
     private val backups: BackupManager,
+    private val updater: AppUpdater,
 ) : ViewModel() {
     val settings: StateFlow<UserSettings?> =
         repository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -60,6 +77,69 @@ class SettingsViewModel(
 
     fun resetTrophyColors() {
         viewModelScope.launch { repository.resetTrophyColors() }
+    }
+
+    // ---- App updates ----
+
+    val currentVersion: String get() = updater.currentVersion
+
+    var update by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
+
+    /** Something for the screen to open: Android's installer, or the page that allows installs. */
+    var launch by mutableStateOf<Intent?>(null)
+        private set
+
+    fun checkForUpdates() {
+        if (update == UpdateState.Checking || update is UpdateState.Downloading) return
+        update = UpdateState.Checking
+        viewModelScope.launch {
+            update = try {
+                val release = updater.latestRelease()
+                when {
+                    release == null -> UpdateState.NoReleases
+                    updater.isNewer(release) -> UpdateState.Available(release)
+                    else -> UpdateState.UpToDate
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateState.Failed("Couldn't check for updates: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** Downloads the available release and opens the installer, which updates OpenFit in place. */
+    fun installUpdate() {
+        val release = when (val state = update) {
+            is UpdateState.Available -> state.release
+            is UpdateState.Failed -> state.release
+            else -> null
+        } ?: return
+        if (!updater.canInstall()) {
+            update = UpdateState.Available(release, needsPermission = true)
+            launch = updater.allowInstallsIntent()
+            return
+        }
+        update = UpdateState.Downloading(release, 0)
+        viewModelScope.launch {
+            try {
+                val apk = updater.download(release) { progress ->
+                    val percent = (progress * 100).toInt()
+                    if ((update as? UpdateState.Downloading)?.percent != percent) update = UpdateState.Downloading(release, percent)
+                }
+                update = UpdateState.Available(release)
+                launch = updater.installIntent(apk)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update = UpdateState.Failed("Download failed: ${e.message ?: e.javaClass.simpleName}", release)
+            }
+        }
+    }
+
+    fun launchHandled() {
+        launch = null
     }
 
     // ---- Spreadsheet export / import ----

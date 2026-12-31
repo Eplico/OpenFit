@@ -5,9 +5,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write # to publish releases
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # The permanent signing key, base64-encoded (repository secret OPENFIT_KEYSTORE). Builds without
+      # it are signed with a throwaway debug key and are never published as a release.
+      OPENFIT_KEYSTORE_B64: ${{ secrets.OPENFIT_KEYSTORE }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +37,12 @@ jobs:
             app/build/reports/tests
             core/build/reports/tests
 
+      - name: Load the signing key
+        if: env.OPENFIT_KEYSTORE_B64 != ''
+        run: |
+          echo "$OPENFIT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/openfit-release.p12"
+          echo "OPENFIT_KEYSTORE_FILE=$RUNNER_TEMP/openfit-release.p12" >> "$GITHUB_ENV"
+
       - name: Build APKs
         run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
 
@@ -40,3 +53,24 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Each new versionName on the default branch becomes a GitHub release with OpenFit.apk, so
+      # https://github.com/<repo>/releases/latest/download/OpenFit.apk is always the newest build.
+      - name: Publish release
+        if: >-
+          env.OPENFIT_KEYSTORE_FILE != '' &&
+          github.event_name != 'pull_request' &&
+          github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then echo "Couldn't read versionName"; exit 1; fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "v$version is already released; bump versionName to publish a new one."
+            exit 0
+          fi
+          cp app/build/outputs/apk/release/app-release.apk OpenFit.apk
+          git log -1 --format=%B | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > release-notes.md
+          gh release create "v$version" OpenFit.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OpenFit $version" --notes-file release-notes.md
